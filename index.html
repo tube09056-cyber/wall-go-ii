@@ -1,0 +1,723 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>벽바둑 II — 2인·3인 대전</title>
+<style>
+:root{color-scheme:light;--ink:#20252b;--muted:#68727d;--line:#d9dee5;--paper:#f5f7fa;--blue:#2878d0;--red:#d65353;--green:#27965a}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font-family:system-ui,-apple-system,"Noto Sans KR",sans-serif}
+main{max-width:960px;margin:auto;padding:20px 16px 36px}
+h1{font-size:clamp(24px,4vw,34px);margin:0 0 5px}.sub{color:var(--muted);margin:0 0 18px;font-size:14px}
+.layout{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(260px,.85fr);gap:18px;align-items:start}
+.panel{background:white;border:1px solid var(--line);border-radius:16px;padding:14px;box-shadow:0 4px 16px #1822300a}
+#board{width:100%;height:auto;display:block;touch-action:manipulation}
+.status{font-weight:750;font-size:17px;margin:0 0 8px}.hint{font-size:14px;color:var(--muted);line-height:1.55;min-height:44px}
+.scores{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}
+.score{border:1px solid var(--line);border-radius:12px;padding:10px}.score strong{display:block;font-size:13px}.score span{font-size:23px;font-weight:800}
+.blue{color:var(--blue)}.red{color:var(--red)}.green{color:var(--green)}
+.controls{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+button{border:1px solid #cbd2da;background:white;border-radius:10px;padding:10px 12px;min-height:42px;font:inherit;font-size:14px;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+button.primary{background:#20252b;color:white;border-color:#20252b}button:disabled{opacity:.4;cursor:not-allowed}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--muted);margin-top:10px}
+.rules{font-size:13px;color:var(--muted);line-height:1.6;margin-top:12px}
+.turntag{display:inline-block;padding:4px 8px;border-radius:99px;background:#eef2f6;font-size:12px;font-weight:700;margin-bottom:8px}
+.timerBox{margin:12px 0;padding:12px 14px;border-radius:12px;background:#080808;color:#ff3030;text-align:center;border:1px solid #252525;box-shadow:inset 0 0 12px #ff202022}.timerLabel{font-size:11px;letter-spacing:1.5px;color:#ff7777;font-weight:700}.timerDisplay{display:flex;justify-content:center;align-items:center;min-height:48px;text-shadow:0 0 9px #ff252588}.timerDisplay svg{display:block;width:176px;max-width:100%;height:48px;overflow:visible}.timerSub{font-size:11px;color:#c75b5b;margin-top:3px}
+@media(max-width:720px){main{padding:14px 10px 28px}.layout{grid-template-columns:1fr}.panel{padding:10px}}
+</style>
+</head>
+<body>
+<main>
+<h1>벽바둑 II</h1>
+<p class="sub">7×7 · 2인 대전 / 전략형 AI / 3인 대전</p>
+<div class="panel" style="margin-bottom:16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+ <label for="modeSelect" style="font-weight:700">대전 모드</label>
+ <select id="modeSelect" style="font:inherit;padding:8px 10px;border:1px solid #cbd2da;border-radius:9px;background:white">
+  <option value="ai">사람 vs AI</option>
+  <option value="local">사람 vs 사람 (2인)</option>
+  <option value="three">사람 vs 사람 vs 사람 (3인 · 로컬)</option>
+  <option value="online2">온라인 대전 (2인)</option>
+  <option value="online3">온라인 대전 (3인)</option>
+ </select>
+ <label for="difficultySelect" style="font-weight:700">AI 난이도</label>
+ <select id="difficultySelect" style="font:inherit;padding:8px 10px;border:1px solid #cbd2da;border-radius:9px;background:white">
+  <option value="beginner">초급</option>
+  <option value="advanced" selected>고급</option>
+ </select>
+ <span id="modeNote" style="font-size:13px;color:#68727d">고급 AI가 상대의 대응까지 고려합니다.</span>
+</div>
+<div id="onlinePanel" class="panel" style="display:none;margin-bottom:16px">
+ <strong>온라인 대전 연결</strong>
+ <p style="font-size:13px;color:#68727d;margin:6px 0 10px">Firebase 프로젝트 설정 JSON을 입력한 뒤 연결하세요. 설정은 현재 페이지에서만 사용하며 별도 서버로 전송하지 않습니다.</p>
+ <textarea id="firebaseConfigInput" rows="3" style="width:100%;font:12px ui-monospace,monospace;padding:9px;border:1px solid #cbd2da;border-radius:9px" placeholder='{"apiKey":"...","authDomain":"...","databaseURL":"...","projectId":"...","appId":"..."}'></textarea>
+ <div class="controls"><button id="connectFirebaseBtn" class="primary" type="button">Firebase 연결</button><input id="roomCodeInput" maxlength="6" placeholder="방 코드 6자리" style="width:145px;padding:10px;border:1px solid #cbd2da;border-radius:9px;font:inherit"><button id="createRoomBtn" type="button">방 만들기</button><button id="joinRoomBtn" type="button">방 참가</button></div>
+ <p id="onlineStatus" aria-live="polite" style="font-size:13px;color:#68727d;margin:9px 0 0">Firebase 연결 전입니다.</p>
+</div>
+<div class="layout">
+<section class="panel">
+<div class="turntag" id="phaseTag">배치 단계</div>
+<div class="timerBox"><div class="timerLabel">TURN TIMER</div><div class="timerDisplay" id="timerDisplay">--:--</div><div class="timerSub" id="timerSub">게임 시작 대기</div></div>
+<svg id="board" viewBox="0 0 560 590" aria-label="7 곱하기 7 벽바둑 게임판"></svg>
+<div class="legend"><span>■ 파랑: A</span><span>● 빨강: B</span><span>◆ 초록: C</span><span>━ 벽</span><span>초록 점: 일반 이동</span><span>주황 점: 벽 부수기 이동</span></div>
+</section>
+<aside class="panel">
+<p class="status" id="status">플레이어 A의 말을 배치하세요.</p>
+<div class="hint" id="hint">2인 배치: A → B → B → A → A → B → B → A. 각자 사각 말 2개와 원형 말 2개를 놓습니다.</div>
+<div class="scores">
+<div class="score"><strong class="blue">플레이어 A</strong><span id="scoreA">0</span></div>
+<div class="score"><strong class="red">플레이어 B</strong><span id="scoreB">0</span></div>
+<div class="score" id="scoreCBox" style="display:none"><strong class="green">플레이어 C</strong><span id="scoreC">0</span></div>
+</div>
+
+<div id="pieceControls" class="controls">
+<button id="squareBtn" class="primary">사각 말 놓기 (2)</button><button id="circleBtn">원형 말 놓기 (2)</button>
+</div>
+<div class="controls">
+<button id="cancelBtn">선택 취소</button><button id="restartBtn">새 게임</button>
+</div>
+<div class="rules">
+<strong>이동 규칙</strong><br>
+사각 말: 상하좌우 한 방향으로 1~2칸 직진합니다.<br>
+원형 말: 상하좌우 한 칸 이동하거나, 그 방향에서 좌우로 90° 꺾어 한 칸 더 이동합니다.<br>
+이동 경로의 벽과 다른 말은 통과할 수 없습니다. 0칸 이동은 불가능하며, 이동 후 벽을 반드시 설치해야 합니다.<br>
+2인 모드: 각 플레이어는 사각 말 2개와 원형 말 2개를 배치합니다. 3인 모드: 각 플레이어는 사각 말 1개와 원형 말 1개를 배치합니다.<br>3인 모드: 각 플레이어는 게임 중 한 번, 이동 경로의 벽 하나를 부수고 통과할 수 있습니다. 벽 부수기 후에도 이동한 말의 변에 새 벽을 설치합니다.<br>
+제한 시간: 말 이동 30초, 벽 설치 10초. 시간 초과 시 말의 이동과 벽 설치가 자동으로 무작위 처리됩니다.
+</div>
+</aside>
+</div>
+</main>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
+<script>
+(()=>{
+const N=7, NS="http://www.w3.org/2000/svg";
+const svg=document.getElementById('board');
+const dirs=[[0,-1],[1,0],[0,1],[-1,0]];
+let state;
+const order2=['A','B','B','A','A','B','B','A'];
+const order3=['A','B','C','C','B','A'];
+const colors={A:'#2878d0',B:'#d65353',C:'#27965a'};
+const pastels={A:'#e7f1ff',B:'#ffebeb',C:'#e8f6ec'};
+function isThree(){return $('modeSelect').value==='three'||$('modeSelect').value==='online3'}
+function placementOrder(){return isThree()?order3:order2}
+function nextOwner(owner){if(isThree())return owner==='A'?'B':owner==='B'?'C':'A';return owner==='A'?'B':'A'}
+const $=id=>document.getElementById(id);
+// 온라인 대전 상태 및 모드 판별
+function onlineMode(){return $('modeSelect').value==='online2'||$('modeSelect').value==='online3'}
+const online={
+ enabled:false,host:false,slot:null,room:null,roomRef:null,actionsRef:null,
+ applyingRemote:false,seenActions:new Set(),uid:null,db:null
+};
+let aiTimer=null;
+let countdownInterval=null, countdownDeadline=null, countdownPhase=null;
+function stopCountdown(){
+ if(countdownInterval)clearInterval(countdownInterval);
+ countdownInterval=null;countdownDeadline=null;countdownPhase=null;
+}
+function startCountdown(seconds,phase){
+ stopCountdown();countdownPhase=phase;countdownDeadline=Date.now()+seconds*1000;
+ updateCountdown();countdownInterval=setInterval(updateCountdown,100);
+}
+
+function drawDigitalTime(value){
+ const el=$('timerDisplay');if(!el)return;
+ const chars=String(value??'--:--').split('');
+ const digits={
+  '0':['a','b','c','d','e','f'],'1':['b','c'],'2':['a','b','g','e','d'],
+  '3':['a','b','g','c','d'],'4':['f','g','b','c'],'5':['a','f','g','c','d'],
+  '6':['a','f','g','e','c','d'],'7':['a','b','c'],'8':['a','b','c','d','e','f','g'],
+  '9':['a','b','c','d','f','g'],'-':['g']
+ };
+ const seg={
+  a:[7,4,23,4],b:[26,7,26,19],c:[26,29,26,41],
+  d:[7,44,23,44],e:[4,29,4,41],f:[4,7,4,19],g:[7,24,23,24]
+ };
+ let x=0,parts=[];
+ for(const ch of chars){
+  if(ch===':'){
+   // Colon marks are short, squared horizontal strokes, matching the segmented display.
+   parts.push(`<line x1="${x+5}" y1="15" x2="${x+11}" y2="15"/><line x1="${x+5}" y1="33" x2="${x+11}" y2="33"/>`);
+   x+=18;continue;
+  }
+  for(const key of (digits[ch]||[])){
+   const [x1,y1,x2,y2]=seg[key];
+   parts.push(`<line x1="${x+x1}" y1="${y1}" x2="${x+x2}" y2="${y2}"/>`);
+  }
+  x+=34;
+ }
+ el.innerHTML=`<svg viewBox="0 0 ${Math.max(x,1)} 48" role="img" aria-label="${String(value??'--:--')}"><g fill="none" stroke="#ff3030" stroke-width="3.2" stroke-linecap="butt" stroke-linejoin="miter">${parts.join('')}</g></svg>`;
+}
+
+function updateCountdown(){
+ if(!countdownDeadline)return;
+ const left=Math.max(0,Math.ceil((countdownDeadline-Date.now())/1000));
+ drawDigitalTime(`00:${String(left).padStart(2,'0')}`);
+ const sub=$('timerSub');if(sub)sub.textContent=countdownPhase==='move'?'말 이동 제한 시간 · 30초':'벽 설치 제한 시간 · 10초';
+ if(left<=0){const phase=countdownPhase;stopCountdown();if(!online.enabled||online.host)handleTimeout(phase);}
+}
+function isAI(owner){return $('modeSelect').value==='ai'&&owner==='B'}
+function setOnlineStatus(message){const el=$('onlineStatus');if(el)el.textContent=message;}
+function serialState(){return {phase:state.phase,turn:state.turn,placeIndex:state.placeIndex,placeType:state.placeType,pieces:state.pieces,walls:[...state.walls.entries()],last:state.last,gameOver:state.gameOver,message:state.message,breakUsed:state.breakUsed};}
+function publishState(){
+ if(!online.enabled||!online.host||online.applyingRemote||!online.roomRef||!state)return;
+ online.roomRef.child('state').set({game:serialState(),deadline:countdownDeadline||null,timerPhase:countdownPhase||null,updatedAt:firebase.database.ServerValue.TIMESTAMP}).catch(e=>setOnlineStatus('상태 동기화 오류: '+e.message));
+}
+function applyRemoteSnapshot(data){
+ if(!data||!data.game)return;
+ online.applyingRemote=true;
+ const g=data.game;
+ state={...g,walls:new Map(g.walls||[]),selected:null,moves:[],aiBusy:false};
+ if(countdownInterval)clearInterval(countdownInterval);
+ countdownInterval=null;countdownDeadline=null;countdownPhase=null;
+ if(data.deadline&&data.timerPhase&&state.phase!=='over'){
+  const remain=Math.max(0,(data.deadline-Date.now())/1000);
+  countdownPhase=data.timerPhase;countdownDeadline=Date.now()+remain*1000;
+  updateCountdown();countdownInterval=setInterval(updateCountdown,100);
+ }else if(state.phase==='over'){drawDigitalTime('00:00');$('timerSub').textContent='대국 종료';}
+ render();online.applyingRemote=false;
+}
+function clearOnlineSession(){
+ if(online.roomRef)online.roomRef.child('state').off();
+ if(online.actionsRef)online.actionsRef.off();
+ online.enabled=false;online.host=false;online.slot=null;online.room=null;online.roomRef=null;online.actionsRef=null;online.seenActions.clear();
+}
+async function connectFirebase(){
+ const btn=$('connectFirebaseBtn');
+ if(btn)btn.disabled=true;
+ setOnlineStatus('Firebase 연결 시도 중…');
+ const withTimeout=(promise,ms,message)=>Promise.race([
+  promise,
+  new Promise((_,reject)=>setTimeout(()=>reject(new Error(message)),ms))
+ ]);
+ try{
+  if(!window.firebase||!firebase.auth||!firebase.database){
+   throw new Error('Firebase SDK를 불러오지 못했습니다. 모바일 브라우저의 인터넷 연결 또는 콘텐츠 차단 설정을 확인하세요.');
+  }
+  setOnlineStatus('Firebase 설정 확인 중…');
+  const raw=$('firebaseConfigInput').value.trim();
+  if(!raw)throw new Error('Firebase 설정 JSON을 입력하세요.');
+  const config=JSON.parse(raw);
+  if(!config.apiKey||!config.authDomain||!config.databaseURL||!config.projectId||!config.appId){
+   throw new Error('apiKey, authDomain, databaseURL, projectId, appId가 포함된 웹 앱 설정 JSON을 입력하세요.');
+  }
+  if(!firebase.apps.length)firebase.initializeApp(config);
+  // setPersistence()는 일부 모바일 웹뷰에서 초기화가 멈추는 사례가 있어 호출하지 않는다.
+  // Firebase 기본 인증 저장소 선택에 맡기고 익명 인증을 바로 요청한다.
+  setOnlineStatus('익명 사용자 인증 요청 중…');
+  const auth=firebase.auth();
+  const credential=await withTimeout(
+   (async()=>auth.currentUser?{user:auth.currentUser}:await auth.signInAnonymously())(),
+   15000,
+   'Firebase 익명 인증 요청이 15초 이상 응답하지 않습니다. 익명 로그인이 활성화되어 있는지, 현재 페이지 주소가 인증 도메인에 허용되어 있는지 확인하세요.'
+  );
+  online.uid=credential.user.uid;
+  online.db=firebase.database();
+  setOnlineStatus('Firebase 연결 완료 · 익명 사용자 인증됨');
+  return true;
+ }catch(e){
+  setOnlineStatus('연결 실패'+(e.code?' ['+e.code+']':'')+': '+(e.message||'알 수 없는 오류'));
+  return false;
+ }finally{
+  if(btn)btn.disabled=false;
+ }
+}
+function attachRoomListeners(){
+ online.roomRef.child('state').on('value',snap=>{if(!online.host&&snap.exists())applyRemoteSnapshot(snap.val());});
+ if(online.host){
+  online.actionsRef=online.roomRef.child('actions');
+  online.actionsRef.on('child_added',async snap=>{
+   const a=snap.val();if(!a||online.seenActions.has(snap.key))return;online.seenActions.add(snap.key);
+   if(a.by===online.uid)return;
+   const assigned=await online.roomRef.child('players/'+a.owner).once('value');
+   if(assigned.val()!==a.by)return;
+   const expected=state.phase==='place'?placementOrder()[state.placeIndex]:state.turn;
+   if(a.owner!==expected||state.gameOver)return;
+   if(a.type==='cell')chooseMove(a.x,a.y,true);
+   else if(a.type==='move'){chooseMove(a.fromX,a.fromY,true);chooseMove(a.x,a.y,true);}
+   else if(a.type==='wall')installWall(a.x,a.y,a.nx,a.ny,false,null,true);
+   else if(a.type==='pieceType'&&state.phase==='place'&&['square','circle'].includes(a.value)){state.placeType=a.value;state.message='플레이어 '+a.owner+'가 놓을 말을 선택했습니다.';render();}
+  });
+ }
+}
+async function createOnlineRoom(){
+ if(!onlineMode()){setOnlineStatus('먼저 온라인 2인 또는 온라인 3인 모드를 선택하세요.');return;}
+ if(!online.uid&&!await connectFirebase())return;
+ const code=Array.from({length:6},()=> 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random()*32)]).join('');
+ clearOnlineSession();online.host=true;online.slot='A';online.room=code;online.roomRef=online.db.ref('rooms/'+code);
+ fresh();
+ try{
+  await online.roomRef.set({hostUid:online.uid,mode:$('modeSelect').value,createdAt:firebase.database.ServerValue.TIMESTAMP,players:{A:online.uid},state:{game:serialState(),deadline:null,timerPhase:null}});
+  online.enabled=true;$('roomCodeInput').value=code;attachRoomListeners();setOnlineStatus('방 '+code+' 생성 완료 · 상대방에게 방 코드를 알려주세요. 내 플레이어: A');render();
+ }catch(e){clearOnlineSession();setOnlineStatus('방 생성 실패: '+e.message);}
+}
+async function joinOnlineRoom(){
+ if(!onlineMode()){setOnlineStatus('먼저 온라인 2인 또는 온라인 3인 모드를 선택하세요.');return;}
+ if(!online.uid&&!await connectFirebase())return;
+ const code=$('roomCodeInput').value.trim().toUpperCase();if(!/^[A-Z2-9]{6}$/.test(code)){setOnlineStatus('방 코드 6자리를 입력하세요.');return;}
+ clearOnlineSession();const ref=online.db.ref('rooms/'+code);
+ try{
+  const snap=await ref.once('value');if(!snap.exists())throw new Error('해당 방을 찾을 수 없습니다.');
+  const room=snap.val();if(room.mode!==$('modeSelect').value)throw new Error('방의 인원 모드와 현재 선택한 모드가 다릅니다.');
+  const slot=!room.players?.B?'B':(room.mode==='online3'&&!room.players?.C?'C':null);
+  if(!slot)throw new Error('참가 가능한 자리가 없습니다.');
+  await ref.child('players/'+slot).set(online.uid);
+  online.enabled=true;online.host=false;online.slot=slot;online.room=code;online.roomRef=ref;
+  attachRoomListeners();setOnlineStatus('방 '+code+' 참가 완료 · 내 플레이어: '+slot+' · 상대방의 진행을 기다리는 중');
+ }catch(e){setOnlineStatus('방 참가 실패: '+e.message);}
+}
+function sendOnlineAction(action){
+ if(!online.enabled||online.host)return false;
+ online.roomRef.child('actions').push({...action,by:online.uid,owner:online.slot,at:firebase.database.ServerValue.TIMESTAMP}).catch(e=>setOnlineStatus('명령 전송 실패: '+e.message));
+ return true;
+}
+function fresh(){
+ if(aiTimer)clearTimeout(aiTimer);
+ stopCountdown();
+ state={phase:'place',turn:'A',placeIndex:0,placeType:'square',pieces:[],walls:new Map(),selected:null,moves:[],last:null,gameOver:false,message:'',aiBusy:false,breakUsed:{A:false,B:false,C:false}};
+ drawDigitalTime('--:--');$('timerSub').textContent='게임 시작 대기';
+ render();
+}
+function cellKey(x,y){return x+','+y}
+function edgeKey(x,y,nx,ny){return [cellKey(x,y),cellKey(nx,ny)].sort().join('|')}
+function hasWall(x,y,nx,ny){return nx<0||ny<0||nx>=N||ny>=N||state.walls.has(edgeKey(x,y,nx,ny))}
+function pieceAt(x,y){return state.pieces.find(p=>p.x===x&&p.y===y)}
+function ownPieces(owner){return state.pieces.filter(p=>p.owner===owner)}
+function pieceLimit(){return isThree()?1:2}
+function pieceTypeCount(owner,type){return ownPieces(owner).filter(p=>p.type===type).length}
+function nextPlaceType(owner){return pieceTypeCount(owner,'square')<pieceLimit()?'square':'circle'}
+function canStep(x,y,dx,dy){let nx=x+dx,ny=y+dy;return nx>=0&&ny>=0&&nx<N&&ny<N&&!hasWall(x,y,nx,ny)&&!pieceAt(nx,ny)}
+function stepWithBreak(x,y,dx,dy,p,alreadyBroken){
+ const nx=x+dx,ny=y+dy;
+ if(nx<0||ny<0||nx>=N||ny>=N||pieceAt(nx,ny))return null;
+ const key=edgeKey(x,y,nx,ny);
+ if(!state.walls.has(key))return {x:nx,y:ny,breakEdge:null};
+ if(!isThree()||state.breakUsed[p.owner]||alreadyBroken)return null;
+ return {x:nx,y:ny,breakEdge:key};
+}
+function movesFor(p){
+ let out=[];
+ const add=(x,y,path,breakEdge)=>{
+  const signature=x+','+y+','+(breakEdge||'');
+  const existing=out.findIndex(m=>m.x===x&&m.y===y);
+  if(existing<0)out.push({x,y,path,breakEdge,signature});
+  else if(out[existing].breakEdge&&!breakEdge)out[existing]={x,y,path,breakEdge,signature};
+ };
+ if(p.type==='square'){
+  for(const [dx,dy] of dirs){
+   let x=p.x,y=p.y,broken=null,path=[];
+   for(let k=1;k<=2;k++){
+    const step=stepWithBreak(x,y,dx,dy,p,!!broken);if(!step)break;
+    if(step.breakEdge)broken=step.breakEdge;
+    x=step.x;y=step.y;path.push([x,y]);add(x,y,path.slice(),broken);
+   }
+  }
+ }else{
+  for(const [dx,dy] of dirs){
+   const first=stepWithBreak(p.x,p.y,dx,dy,p,false);if(!first)continue;
+   const firstPath=[[first.x,first.y]];
+   add(first.x,first.y,firstPath,first.breakEdge);
+   for(const sign of [-1,1]){
+    const tx=sign===-1?-dy:dy,ty=sign===-1?dx:-dx;
+    const second=stepWithBreak(first.x,first.y,tx,ty,p,!!first.breakEdge);
+    if(second)add(second.x,second.y,[...firstPath,[second.x,second.y]],first.breakEdge||second.breakEdge);
+   }
+  }
+ }
+ return out;
+}
+function reachable(){
+ let seen=new Set(),sizes=[];
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+  const k=cellKey(x,y);if(seen.has(k))continue;
+  let q=[[x,y]],comp=[];seen.add(k);
+  while(q.length){let [cx,cy]=q.shift();comp.push([cx,cy]);
+   for(const [dx,dy] of dirs){let nx=cx+dx,ny=cy+dy,nk=cellKey(nx,ny);
+    if(nx>=0&&ny>=0&&nx<N&&ny<N&&!hasWall(cx,cy,nx,ny)&&!seen.has(nk)){seen.add(nk);q.push([nx,ny])}
+   }
+  }
+  const owners=new Set(comp.map(([cx,cy])=>pieceAt(cx,cy)?.owner).filter(Boolean));
+  sizes.push({cells:comp.length,owners,territory:owners.size===1?[...owners][0]:null,points:comp});
+ }
+ const scores={A:0,B:0,C:0},largest={A:0,B:0,C:0};
+ for(const c of sizes)if(c.territory){scores[c.territory]+=c.cells;largest[c.territory]=Math.max(largest[c.territory],c.cells)}
+ const mixed=sizes.some(c=>c.owners.size>1);
+ const territories=sizes.filter(c=>c.territory).flatMap(c=>c.points.map(([x,y])=>({x,y,owner:c.territory})));
+ return {a:scores.A,b:scores.B,c:scores.C,scores,largest,mixed,territories,sizes};
+}
+function place(x,y,fromAI=false){
+ if(state.aiBusy&&!fromAI)return;
+ if(pieceAt(x,y))return;
+ const owner=placementOrder()[state.placeIndex],type=state.placeType;
+ if(pieceTypeCount(owner,type)>=pieceLimit()){state.message=`플레이어 ${owner}의 ${type==='square'?'사각':'원형'} 말은 더 이상 배치할 수 없습니다.`;render();return}
+ state.pieces.push({owner,type,x,y});
+ state.placeIndex++;
+ if(state.placeIndex>=placementOrder().length){state.phase='move';state.turn='A';state.message='배치 완료. 플레이어 A부터 이동하세요.';startCountdown(30,'move')}
+ else{
+  state.turn=placementOrder()[state.placeIndex];
+  state.placeType=nextPlaceType(state.turn);
+  state.message=`플레이어 ${state.turn}의 ${state.placeType==='square'?'사각':'원형'} 말을 배치하세요.`;
+ }
+ render();
+ if(state.phase==='place'&&state.placeIndex<placementOrder().length&&isAI(placementOrder()[state.placeIndex]))scheduleAI();
+}
+function chooseMove(x,y,fromRemote=false,fromTimeout=false){
+ if(state.aiBusy&&!fromTimeout)return;
+ if(online.enabled&&!online.host&&!fromRemote){
+  if(state.phase==='place'){sendOnlineAction({type:'cell',x,y});return;}
+  if(state.phase==='move'){
+   const own=pieceAt(x,y);
+   if(own&&own.owner===online.slot){state.selected=own;state.moves=movesFor(own);state.message=state.moves.length?'이동할 칸을 선택하세요. 0칸 이동은 할 수 없습니다.':'이 말은 이동할 수 있는 칸이 없습니다.';render();return;}
+   if(state.selected&&state.moves.some(m=>m.x===x&&m.y===y)){sendOnlineAction({type:'move',fromX:state.selected.x,fromY:state.selected.y,x,y});state.selected=null;state.moves=[];return;}
+  }
+  return;
+ }
+ if(online.enabled&&online.host&&!fromRemote&&!fromTimeout){const owner=state.phase==='place'?placementOrder()[state.placeIndex]:state.turn;if(owner!=='A')return;}
+ if((state.phase==='place'&&isAI(placementOrder()[state.placeIndex]))||(state.phase==='move'&&isAI(state.turn)))return;
+ if(state.phase==='place'){place(x,y);return}
+ if(state.phase==='move'){
+  const p=pieceAt(x,y);
+  if(p&&p.owner===state.turn){state.selected=p;state.moves=movesFor(p);state.message=state.moves.length?'이동할 칸을 선택하세요. 0칸 이동은 할 수 없습니다.':'이 말은 이동할 수 있는 칸이 없습니다.';render();return;}
+  if(state.selected){
+   const m=state.moves.find(m=>m.x===x&&m.y===y);
+   if(m){const moved=state.selected;if(m.breakEdge){state.walls.delete(m.breakEdge);state.breakUsed[moved.owner]=true;}moved.x=m.x;moved.y=m.y;state.phase='wall';state.last={x:m.x,y:m.y};state.selected=null;state.moves=[];state.message=(m.breakEdge?'벽 부수기 사용! 벽 하나를 제거하고 이동했습니다. ':'이동 완료. ')+'10초 안에 방금 이동한 말의 네 변 중 벽을 설치하세요.';startCountdown(10,'wall');render();return;}
+  }
+  state.message='자신의 말을 선택한 뒤 표시된 이동 가능 칸을 선택하세요.';render();
+ }
+}
+function installWall(x,y,nx,ny,fromAI=false,notice=null,fromRemote=false,fromTimeout=false){
+ if(online.enabled&&!online.host&&!fromRemote&&!fromTimeout){sendOnlineAction({type:'wall',x,y,nx,ny});return;}
+ if(online.enabled&&online.host&&!fromRemote&&!fromTimeout&&state.turn!=='A')return;
+ if(state.aiBusy&&!fromAI)return;
+ if(hasWall(x,y,nx,ny)||nx<0||ny<0||nx>=N||ny>=N)return;
+ stopCountdown();state.walls.set(edgeKey(x,y,nx,ny),state.turn);
+ const sc=reachable();
+ if(!sc.mixed){state.gameOver=true;state.phase='over';if(isThree())state.message=threePlayerResult(sc);else state.message=`게임 종료! 영역 점수 — A: ${sc.a}칸, B: ${sc.b}칸. `+(sc.a===sc.b?'무승부입니다.':sc.a>sc.b?'플레이어 A 승리!':'플레이어 B 승리!');}
+ else{state.phase='move';state.turn=nextOwner(state.turn);state.last=null;state.message=notice||`벽 설치 완료. 플레이어 ${state.turn}의 차례입니다.`;startCountdown(30,'move');}
+ render();if(!state.gameOver&&isAI(state.turn))scheduleAI();
+}
+function threePlayerResult(sc){
+ const ranking=['A','B','C'].sort((x,y)=>sc.scores[y]-sc.scores[x]||sc.largest[y]-sc.largest[x]);
+ const labels={A:'파랑 A',B:'빨강 B',C:'초록 C'};
+ const lines=[];let rank=1;
+ for(let i=0;i<ranking.length;){
+  const first=ranking[i],group=[first];let j=i+1;
+  while(j<ranking.length&&sc.scores[ranking[j]]===sc.scores[first]&&sc.largest[ranking[j]]===sc.largest[first])group.push(ranking[j++]);
+  lines.push(`${group.length>1?'공동 ':''}${rank}위 ${group.map(owner=>labels[owner]).join('·')} · ${sc.scores[first]}칸 (최대 영역 ${sc.largest[first]}칸)`);
+  rank+=group.length;i=j;
+ }
+ return `게임 종료!\n${lines.join(' / ')}`;
+}
+
+function handleTimeout(phase){
+ if(state.gameOver||state.phase!==phase)return;
+ if(phase==='move'){
+  const options=[];
+  for(const p of ownPieces(state.turn)){
+   for(const m of movesFor(p)){
+    const ox=p.x,oy=p.y;p.x=m.x;p.y=m.y;
+    for(const [dx,dy] of dirs){
+     const nx=m.x+dx,ny=m.y+dy;
+     if(nx>=0&&ny>=0&&nx<N&&ny<N&&!hasWall(m.x,m.y,nx,ny))options.push({piece:p,x:m.x,y:m.y,wall:[m.x,m.y,nx,ny],breakEdge:m.breakEdge});
+    }
+    p.x=ox;p.y=oy;
+   }
+  }
+  if(!options.length){state.gameOver=true;state.phase='over';state.message=`플레이어 ${state.turn}은 제한 시간 내 가능한 이동을 찾지 못했고, 합법적인 이동도 없어 대국을 종료합니다.`;render();return;}
+  const choice=options[Math.floor(Math.random()*options.length)];
+  if(choice.breakEdge){state.walls.delete(choice.breakEdge);state.breakUsed[choice.piece.owner]=true;}
+  choice.piece.x=choice.x;choice.piece.y=choice.y;state.phase='wall';state.last={x:choice.x,y:choice.y};
+  // 온라인 대전에서는 방장이 모든 플레이어의 시간 초과를 처리하므로
+  // 일반 방장 입력 제한을 우회해 자동 벽 설치를 완료한다.
+  installWall(...choice.wall,false,`시간 초과! 플레이어의 말이 임의로 이동되고 벽이 자동 설치되었습니다.`,true);
+  return;
+ }
+ if(phase==='wall'&&state.last){
+  const {x,y}=state.last,edges=[];
+  for(const [dx,dy] of dirs){const nx=x+dx,ny=y+dy;if(nx>=0&&ny>=0&&nx<N&&ny<N&&!hasWall(x,y,nx,ny))edges.push([x,y,nx,ny]);}
+  if(!edges.length){state.gameOver=true;state.phase='over';state.message='벽을 설치할 수 있는 면이 없어 대국을 종료합니다.';render();return;}
+  const edge=edges[Math.floor(Math.random()*edges.length)];
+  installWall(...edge,false,'벽 설치 시간 초과! 이동한 말의 면 중 하나에 벽이 자동 설치되었습니다.',true);
+ }
+}
+
+function scheduleAI(){
+ if(aiTimer)clearTimeout(aiTimer);
+ state.aiBusy=true;
+ state.message='AI가 수를 계산하고 있습니다…';
+ render();
+ aiTimer=setTimeout(()=>{
+  aiTimer=null;
+  if(state.phase==='place'&&state.placeIndex<placementOrder().length&&isAI(placementOrder()[state.placeIndex]))aiPlace();
+  else if(state.phase==='move'&&isAI(state.turn)){if($('difficultySelect').value==='advanced')aiMoveAdvanced();else aiMove();}
+  state.aiBusy=false;
+  render();
+ },280);
+}
+function aiPlace(){
+  const owner=placementOrder()[state.placeIndex],own=ownPieces(owner);
+  let best=null,bestScore=-Infinity;
+  for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+   if(pieceAt(x,y))continue;
+   const opp=ownPieces(owner==='A'?'B':'A');
+   const center=6-(Math.abs(x-3)+Math.abs(y-3));
+   const nearestOpp=opp.length?Math.min(...opp.map(p=>Math.abs(x-p.x)+Math.abs(y-p.y))):5;
+   const spread=own.length?Math.min(...own.map(p=>Math.abs(x-p.x)+Math.abs(y-p.y))):0;
+   const advanced=$('difficultySelect').value==='advanced';
+   const score=advanced
+    ? center*1.15+Math.min(spread,6)*1.05+Math.min(nearestOpp,6)*.35
+    : center*.65+nearestOpp*2.2+spread*.35;
+   if(score>bestScore){bestScore=score;best={x,y}}
+  }
+  if(best)place(best.x,best.y,true);
+}
+
+function territoryDistances(owner){
+ const dist=Array.from({length:N},()=>Array(N).fill(99)),q=[];
+ for(const p of ownPieces(owner)){dist[p.y][p.x]=0;q.push([p.x,p.y])}
+ for(let i=0;i<q.length;i++){
+  const [x,y]=q[i],d=dist[y][x]+1;
+  for(const [dx,dy] of dirs){const nx=x+dx,ny=y+dy;
+   if(nx>=0&&ny>=0&&nx<N&&ny<N&&!hasWall(x,y,nx,ny)&&dist[ny][nx]>d){dist[ny][nx]=d;q.push([nx,ny])}
+  }
+ }
+ return dist;
+}
+function evaluateAI(){
+ const sc=reachable();
+ if(!sc.mixed)return sc.b>sc.a?100000:sc.b<sc.a?-100000:0;
+ const da=territoryDistances('A'),db=territoryDistances('B');
+ let influence=0;
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+  if(da[y][x]<db[y][x])influence--;
+  else if(db[y][x]<da[y][x])influence++;
+ }
+ let mobA=0,mobB=0;
+ for(const p of ownPieces('A'))mobA+=movesFor(p).length;
+ for(const p of ownPieces('B'))mobB+=movesFor(p).length;
+ let centerB=0,centerA=0;
+ for(const p of ownPieces('B'))centerB+=6-(Math.abs(p.x-3)+Math.abs(p.y-3));
+ for(const p of ownPieces('A'))centerA+=6-(Math.abs(p.x-3)+Math.abs(p.y-3));
+ return (sc.b-sc.a)*8+influence*1.8+(mobB-mobA)*2.2+(centerB-centerA)*.35;
+}
+function aiMoveAdvanced(){
+  // 1-ply minimax: AI의 각 합법 수 뒤에 상대가 할 수 있는 최선의 응수를 모두 조사한다.
+  // 각 수는 '말 이동 + 해당 말의 변에 벽 설치'를 하나의 완결된 턴으로 취급한다.
+  const candidates=[];
+  for(const p of ownPieces('B')){
+   const ox=p.x,oy=p.y;
+   for(const m of movesFor(p)){
+    p.x=m.x;p.y=m.y;
+    for(const [dx,dy] of dirs){
+     const nx=m.x+dx,ny=m.y+dy;
+     if(nx<0||ny<0||nx>=N||ny>=N||hasWall(m.x,m.y,nx,ny))continue;
+     candidates.push({piece:p,x:m.x,y:m.y,wall:[m.x,m.y,nx,ny],from:[ox,oy]});
+    }
+   }
+   p.x=ox;p.y=oy;
+  }
+  if(!candidates.length){
+   state.gameOver=true;state.phase='over';state.message='AI에게 합법적인 수가 없습니다.';render();return;
+  }
+
+  let best=null,bestScore=-Infinity;
+  for(const c of candidates){
+   const p=c.piece,ox=p.x,oy=p.y;
+   p.x=c.x;p.y=c.y;
+   const key=edgeKey(...c.wall);
+   state.walls.set(key,'B');
+   let score=evaluateAI();
+   if(Math.abs(score)<90000){
+    let opponentBest=Infinity,replyCount=0;
+    outer:
+    for(const rp of ownPieces('A')){
+     const rx=rp.x,ry=rp.y;
+     const replies=movesFor(rp);
+     for(const rm of replies){
+      rp.x=rm.x;rp.y=rm.y;
+      for(const [dx,dy] of dirs){
+       const nx=rm.x+dx,ny=rm.y+dy;
+       if(nx<0||ny<0||nx>=N||ny>=N||hasWall(rm.x,rm.y,nx,ny))continue;
+       const rkey=edgeKey(rm.x,rm.y,nx,ny);
+       state.walls.set(rkey,'A');
+       const replyScore=evaluateAI();
+       if(replyScore<opponentBest)opponentBest=replyScore;
+       state.walls.delete(rkey);
+       replyCount++;
+       if(opponentBest<=-90000){rp.x=rx;rp.y=ry;break outer;}
+      }
+      rp.x=rx;rp.y=ry;
+     }
+     rp.x=rx;rp.y=ry;
+    }
+    if(replyCount)score=Math.min(score,opponentBest);
+    else score+=12000; // 상대가 완결된 합법 수를 만들지 못하는 경우
+   }
+   const positionalScore=evaluateCandidatePosition(c);
+   state.walls.delete(key);
+   p.x=ox;p.y=oy;
+   // 즉시 득점과 다음 응수 이후의 안정성을 함께 반영
+   score=score*.82+positionalScore*.18;
+   if(score>bestScore){bestScore=score;best=c;}
+  }
+
+  best.piece.x=best.x;best.piece.y=best.y;
+  state.phase='wall';state.turn='B';state.last={x:best.x,y:best.y};
+  state.message=`고급 AI 분석 완료 · ${String.fromCharCode(65+best.x)}${best.y+1} 이동`;
+  installWall(...best.wall,true);
+}
+
+function evaluateCandidatePosition(c){
+  // 벽 설치 후의 기본 평가에 이동한 말의 퇴로와 전체 말의 활동성을 보강한다.
+  let mobility=0,isolated=0;
+  for(const p of state.pieces){
+   const n=movesFor(p).length;
+   mobility+=(p.owner==='B'?1:-1)*n;
+   if(n===0)isolated+=(p.owner==='B'?-1:1)*1;
+  }
+  const sc=evaluateAI();
+  return sc+mobility*1.25+isolated*5;
+}
+
+function aiMove(){
+ let best=null,bestScore=-Infinity;
+ const candidates=[];
+ for(const p of ownPieces('B')){
+  const possible=movesFor(p);
+  for(const m of possible){
+   const ox=p.x,oy=p.y;p.x=m.x;p.y=m.y;
+   for(const [dx,dy] of dirs){
+    const nx=m.x+dx,ny=m.y+dy;
+    if(nx<0||ny<0||nx>=N||ny>=N||hasWall(m.x,m.y,nx,ny))continue;
+    const k=edgeKey(m.x,m.y,nx,ny);
+    state.walls.set(k,'B');
+    const score=evaluateAI()+Math.random()*.015;
+    state.walls.delete(k);
+    if(score>bestScore){bestScore=score;best={piece:p,x:m.x,y:m.y,wall:[m.x,m.y,nx,ny],from:[ox,oy]}}
+   }
+   p.x=ox;p.y=oy;
+  }
+ }
+ if(!best){
+  state.gameOver=true;state.phase='over';state.message='AI에게 합법적인 수가 없습니다.';render();return;
+ }
+ best.piece.x=best.x;best.piece.y=best.y;
+ state.phase='wall';state.turn='B';state.last={x:best.x,y:best.y};
+ state.message=`AI 이동: ${String.fromCharCode(65+best.x)}${best.y+1} · 벽 설치`;
+ // Install the chosen wall through the same state transition as a human move.
+ installWall(...best.wall,true);
+}
+function line(x1,y1,x2,y2,attrs={}){
+ const el=document.createElementNS(NS,'line');Object.entries({x1,y1,x2,y2,...attrs}).forEach(([k,v])=>el.setAttribute(k,v));svg.appendChild(el);return el;
+}
+function text(x,y,t,attrs={}){const el=document.createElementNS(NS,'text');el.setAttribute('x',x);el.setAttribute('y',y);Object.entries(attrs).forEach(([k,v])=>el.setAttribute(k,v));el.textContent=t;svg.appendChild(el)}
+function render(){
+ svg.innerHTML='';const s=70,ox=35,oy=28;
+ const activeOwner=state.phase==='place'?placementOrder()[state.placeIndex]:state.turn;
+ document.body.style.background=state.phase==='over'?'#f5f7fa':(pastels[activeOwner]||'#f5f7fa');
+ $('scoreCBox').style.display=isThree()?'block':'none';
+ $('scoreCBox').parentElement.style.gridTemplateColumns=isThree()?'repeat(3,minmax(0,1fr))':'repeat(2,minmax(0,1fr))';
+ // background and squares
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+  const r=document.createElementNS(NS,'rect');r.setAttribute('x',ox+x*s);r.setAttribute('y',oy+y*s);r.setAttribute('width',s);r.setAttribute('height',s);r.setAttribute('fill',(x+y)%2?'#f0e7d8':'#faf7f0');r.setAttribute('stroke','#c9bda9');r.setAttribute('stroke-width','1');svg.appendChild(r);
+  const hit=document.createElementNS(NS,'rect');hit.setAttribute('x',ox+x*s);hit.setAttribute('y',oy+y*s);hit.setAttribute('width',s);hit.setAttribute('height',s);hit.setAttribute('fill','transparent');hit.style.cursor='pointer';hit.addEventListener('click',()=>chooseMove(x,y));svg.appendChild(hit);
+  text(ox+x*s+5,oy+y*s+13,String.fromCharCode(65+x),{'font-size':'10','fill':'#9b927f','pointer-events':'none'});
+ }
+  // 소유권 색상은 네 개의 말 배치가 모두 끝나고 대국이 시작된 뒤에만 표시
+  if(state.phase!=='place' && state.placeIndex>=placementOrder().length){
+   const territory=reachable().territories;
+   for(const cell of territory){
+    const tint=document.createElementNS(NS,'rect');
+    tint.setAttribute('x',ox+cell.x*s+1);tint.setAttribute('y',oy+cell.y*s+1);
+    tint.setAttribute('width',s-2);tint.setAttribute('height',s-2);
+    tint.setAttribute('rx',4);
+    tint.setAttribute('fill',colors[cell.owner]||'#888888');
+    tint.setAttribute('opacity','.22');
+    tint.style.pointerEvents='none';
+    svg.appendChild(tint);
+   }
+  }
+
+ // highlighted legal destinations
+ if(state.phase==='move'&&state.selected)for(const m of state.moves){
+  const c=document.createElementNS(NS,'circle');c.setAttribute('cx',ox+m.x*s+s/2);c.setAttribute('cy',oy+m.y*s+s/2);c.setAttribute('r','9');c.setAttribute('fill',m.breakEdge?'#d97706':'#16834a');c.setAttribute('opacity','.78');c.style.pointerEvents='none';svg.appendChild(c);
+ }
+ // pieces
+ for(const p of state.pieces){
+  const cx=ox+p.x*s+s/2,cy=oy+p.y*s+s/2,color=colors[p.owner]||'#777777';
+  if(p.type==='square'){const r=document.createElementNS(NS,'rect');r.setAttribute('x',cx-20);r.setAttribute('y',cy-20);r.setAttribute('width',40);r.setAttribute('height',40);r.setAttribute('rx',5);r.setAttribute('fill',color);r.setAttribute('stroke','white');r.setAttribute('stroke-width','3');svg.appendChild(r)}
+  else{const c=document.createElementNS(NS,'circle');c.setAttribute('cx',cx);c.setAttribute('cy',cy);c.setAttribute('r',21);c.setAttribute('fill',color);c.setAttribute('stroke','white');c.setAttribute('stroke-width','3');svg.appendChild(c)}
+  if(state.selected===p){const c=document.createElementNS(NS,'circle');c.setAttribute('cx',cx);c.setAttribute('cy',cy);c.setAttribute('r',28);c.setAttribute('fill','none');c.setAttribute('stroke','#f2b705');c.setAttribute('stroke-width','4');svg.appendChild(c)}
+  text(cx,cy+5,p.type==='square'?'■':'●',{'text-anchor':'middle','font-size':'19','fill':'white','pointer-events':'none'});
+  const hit=document.createElementNS(NS,p.type==='square'?'rect':'circle');
+  if(p.type==='square'){hit.setAttribute('x',cx-25);hit.setAttribute('y',cy-25);hit.setAttribute('width',50);hit.setAttribute('height',50);hit.setAttribute('rx',7)}
+  else{hit.setAttribute('cx',cx);hit.setAttribute('cy',cy);hit.setAttribute('r',26)}
+  hit.setAttribute('fill','transparent');hit.style.cursor='pointer';
+  hit.addEventListener('click',ev=>{ev.stopPropagation();chooseMove(p.x,p.y)});
+  svg.appendChild(hit);
+ }
+ // walls as thick dark segments; clickable only during wall phase around last moved piece
+ for(const [e,owner] of state.walls){const [a,b]=e.split('|').map(v=>v.split(',').map(Number));const [x,y]=a,[nx,ny]=b;
+  const wallColor=colors[owner]||'#555555';
+  if(x===nx)line(ox+x*s,oy+Math.max(y,ny)*s,ox+(x+1)*s,oy+Math.max(y,ny)*s,{stroke:wallColor,'stroke-width':8,'stroke-linecap':'round'});
+  else line(ox+Math.max(x,nx)*s,oy+y*s,ox+Math.max(x,nx)*s,oy+(y+1)*s,{stroke:wallColor,'stroke-width':8,'stroke-linecap':'round'});
+ }
+ if(state.phase==='wall'&&state.last){
+  const {x,y}=state.last;
+  for(const [dx,dy] of dirs){const nx=x+dx,ny=y+dy;if(nx<0||ny<0||nx>=N||ny>=N||hasWall(x,y,nx,ny))continue;
+   let x1,y1,x2,y2;
+   if(dx===0){x1=ox+x*s+8;x2=ox+(x+1)*s-8;y1=y2=oy+(dy===-1?y:y+1)*s}
+   else{x1=x2=ox+(dx===-1?x:x+1)*s;y1=oy+y*s+8;y2=oy+(y+1)*s-8}
+   const l=line(x1,y1,x2,y2,{stroke:'#e5a000','stroke-width':10,'stroke-linecap':'round',opacity:'.72'});l.style.cursor='pointer';l.addEventListener('click',()=>installWall(x,y,nx,ny));
+  }
+ }
+ // board frame and labels
+ line(ox,oy,ox+N*s,oy,{stroke:'#766b5b','stroke-width':3});line(ox,oy+N*s,ox+N*s,oy+N*s,{stroke:'#766b5b','stroke-width':3});line(ox,oy,ox,oy+N*s,{stroke:'#766b5b','stroke-width':3});line(ox+N*s,oy,ox+N*s,oy+N*s,{stroke:'#766b5b','stroke-width':3});
+ const sc=reachable();$('scoreA').textContent=sc.a;$('scoreB').textContent=sc.b;$('scoreC').textContent=sc.c;
+ $('difficultySelect').disabled=$('modeSelect').value!=='ai';
+ $('scoreA').parentElement.querySelector('strong').textContent=isThree()?'파랑 A':'플레이어 A';
+ $('scoreB').parentElement.querySelector('strong').textContent=isThree()?'빨강 B':'플레이어 B';
+  $('modeNote').textContent=$('modeSelect').value==='ai'
+   ?($('difficultySelect').value==='advanced'?'고급 AI · 상대 대응 탐색 및 영역·이동성 평가':'초급 AI · 기본적인 중앙 선점과 영역 확장')
+   :(onlineMode()?(isThree()?'온라인 3인 대전 · 방 코드로 접속합니다.':'온라인 2인 대전 · 방 코드로 접속합니다.'):(isThree()?'3인 로컬 대전 · 플레이어 A, B, C가 차례로 진행합니다.':'2인 로컬 대전 · 같은 기기에서 번갈아 플레이합니다.'));
+ $('phaseTag').textContent=state.phase==='place'?'말 배치':state.phase==='move'?'말 이동':state.phase==='wall'?'벽 설치':'대국 종료';
+ $('phaseTag').style.background=state.phase==='over'?'#eef2f6':(pastels[activeOwner]||'#eef2f6');
+ if(state.phase==='place'){$('timerDisplay').textContent='--:--';$('timerSub').textContent='게임 시작 대기'}else if(state.phase==='over'){drawDigitalTime('00:00');$('timerSub').textContent='대국 종료'}
+ if(state.phase==='place'){$('timerDisplay').textContent='--:--';$('timerSub').textContent='게임 시작 대기'}else if(state.phase==='over'){drawDigitalTime('00:00');$('timerSub').textContent='대국 종료'}
+ if(state.phase==='place'){
+  const owner=placementOrder()[state.placeIndex];
+  $('status').textContent=isAI(owner)?'AI가 말을 배치하고 있습니다.':`플레이어 ${owner} · ${state.placeType==='square'?'사각':'원형'} 말 배치`;
+  $('hint').textContent=state.message||'원하는 빈칸을 눌러 말을 배치하세요.';$('pieceControls').style.display='flex';
+  const currentSquareLeft=pieceLimit()-pieceTypeCount(owner,'square');
+  const currentCircleLeft=pieceLimit()-pieceTypeCount(owner,'circle');
+  $('squareBtn').textContent=`사각 말 놓기 (${currentSquareLeft})`;
+  $('circleBtn').textContent=`원형 말 놓기 (${currentCircleLeft})`;
+  $('squareBtn').disabled=isAI(owner)||currentSquareLeft<=0;
+  $('circleBtn').disabled=isAI(owner)||currentCircleLeft<=0;
+  $('squareBtn').className=state.placeType==='square'?'primary':'';
+  $('circleBtn').className=state.placeType==='circle'?'primary':'';
+  if(isThree())$('hint').textContent=(state.placeIndex<3?'첫 배치 순서 A → B → C':'두 번째 배치 순서 C → B → A')+' · '+(state.message||'사각 말과 원형 말 중 놓을 말을 선택하세요.');
+ }else{
+  $('pieceControls').style.display='none';
+  $('status').textContent=state.phase==='over'?'대국 종료':(isAI(state.turn)?'고급 AI의 차례':`플레이어 ${state.turn}의 차례`);
+  $('hint').textContent=state.message|| (state.phase==='wall'?'이동한 말 주변의 노란 선을 눌러 벽을 설치하세요.':'자신의 말을 선택하고 이동하세요.');
+  if(isThree()&&state.phase==='move')$('hint').textContent+=` · 벽 부수기: ${state.breakUsed[state.turn]?'사용 완료':'미사용 (1회 가능)'}`;
+ }
+ $('cancelBtn').disabled=state.phase==='over'||(!state.selected&&state.phase!=='wall');
+  if(online.enabled&&online.host&&!online.applyingRemote)publishState();
+}
+$('squareBtn').onclick=()=>{if(online.enabled&&((online.host&&placementOrder()[state.placeIndex]!=='A')||(!online.host&&placementOrder()[state.placeIndex]!==online.slot)))return;if(online.enabled&&!online.host){sendOnlineAction({type:'pieceType',value:'square'});return;}state.placeType='square';state.message='빈칸을 선택해 사각 말을 놓으세요.';render()};
+$('circleBtn').onclick=()=>{if(online.enabled&&((online.host&&placementOrder()[state.placeIndex]!=='A')||(!online.host&&placementOrder()[state.placeIndex]!==online.slot)))return;if(online.enabled&&!online.host){sendOnlineAction({type:'pieceType',value:'circle'});return;}state.placeType='circle';state.message='빈칸을 선택해 원형 말을 놓으세요.';render()};
+$('cancelBtn').onclick=()=>{if(state.phase==='move'){state.selected=null;state.moves=[];state.message='선택을 취소했습니다.'}else if(state.phase==='wall'){state.message='벽 설치는 반드시 해야 합니다.'}render()};
+$('restartBtn').onclick=()=>{if(online.enabled&&!online.host){setOnlineStatus('온라인 게임의 새 게임은 방장만 시작할 수 있습니다.');return;}fresh();};
+$('modeSelect').onchange=()=>{clearOnlineSession();$('onlinePanel').style.display=onlineMode()?'block':'none';fresh();};
+$('connectFirebaseBtn').addEventListener('click',()=>{connectFirebase();},{passive:true});
+$('createRoomBtn').onclick=createOnlineRoom;
+$('joinRoomBtn').onclick=joinOnlineRoom;
+$('difficultySelect').onchange=fresh;
+drawDigitalTime('--:--');
+fresh();
+})();
+</script>
+</body>
+</html>
